@@ -59,12 +59,8 @@ private const val TEXT_MIN_SP = 10f
 private const val TEXT_LINE_HEIGHT_FACTOR = 1.3f
 
 /**
- * Connection status bar: a rounded track with the status message and the round connect button.
- *
- * The button always sits on the physical right edge, in left-to-right and right-to-left languages
- * alike, and never moves, so the bar can be used with one hand. The message is start-aligned (left
- * in LTR, right in RTL, next to the button). Tapping the track tests the current server. On wide
- * screens the bar is capped at [BAR_MAX_WIDTH] and centered.
+ * Glass-style connection control.
+ * Connection state and ToggleService behavior remain owned by the original ViewModel/action flow.
  */
 @Composable
 fun MainBottomBar(
@@ -79,13 +75,9 @@ fun MainBottomBar(
     val textLayoutDirection = LocalLayoutDirection.current
 
     LaunchedEffect(isRunning) {
-        if (!isRunning) {
-            rotationAnim.snapTo(0f)
-        }
+        if (!isRunning) rotationAnim.snapTo(0f)
     }
 
-    // The track is tall enough for two lines of text at the largest size (at the current font scale), so
-    // its height is the same whether the message takes one line or two, in every language.
     val twoLinesHeight = with(LocalDensity.current) {
         (TEXT_MAX_SP * TEXT_LINE_HEIGHT_FACTOR * 2).sp.toDp()
     }
@@ -94,41 +86,38 @@ fun MainBottomBar(
 
     Box(
         modifier = modifier
-            // On wide screens (tablets, landscape) the bar keeps a phone-like width and stays centered
-            // instead of stretching across the whole screen.
             .widthIn(max = BAR_MAX_WIDTH)
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp)
     ) {
-        // Forced left-to-right so that the button stays on the physical right edge in every language;
-        // the message below gets the real layout direction back.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(trackHeight)
-            ) {
-                // The clipped layer is separate from the button so its shadow is never cut off.
+            Box(Modifier.fillMaxWidth().height(trackHeight)) {
                 Box(
-                    modifier = Modifier
+                    Modifier
                         .matchParentSize()
-                        .shadow(elevation = 3.dp, shape = CircleShape)
+                        .shadow(12.dp, CircleShape)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable(onClick = { onAction(MainAction.TestCurrentServer) })
+                        .background(
+                            if (isDarkTheme) Color(0xB829303A) else Color(0xBFFFFFFF)
+                        )
+                        .clickable { onAction(MainAction.TestCurrentServer) }
+                )
+                // Thin glass rim.
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .clip(CircleShape)
+                        .background(Color.Transparent)
                 )
                 CompositionLocalProvider(LocalLayoutDirection provides textLayoutDirection) {
                     Box(
-                        modifier = Modifier
+                        Modifier
                             .align(Alignment.CenterStart)
                             .fillMaxWidth()
-                            // Room for the button on the right; absolute so it does not flip with the language.
                             .absolutePadding(left = 20.dp, right = KNOB_SIZE + knobInset + 8.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        // At most two lines of a fixed line height, shrinking the font if needed, so a longer
-                        // message (for example a ping result in Persian) never makes the bar taller.
                         var fontSizeSp by remember(displayText) { mutableFloatStateOf(TEXT_MAX_SP) }
                         Text(
                             text = displayText,
@@ -143,8 +132,8 @@ fun MainBottomBar(
                             textAlign = TextAlign.Start,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { layout ->
-                                if (layout.hasVisualOverflow && fontSizeSp > TEXT_MIN_SP) {
+                            onTextLayout = {
+                                if (it.hasVisualOverflow && fontSizeSp > TEXT_MIN_SP) {
                                     fontSizeSp = (fontSizeSp - 1f).coerceAtLeast(TEXT_MIN_SP)
                                 }
                             },
@@ -156,10 +145,7 @@ fun MainBottomBar(
                     onClick = {
                         if (!isRunning) {
                             scope.launch {
-                                rotationAnim.animateTo(
-                                    targetValue = 720f,
-                                    animationSpec = tween(durationMillis = 3000)
-                                )
+                                rotationAnim.animateTo(720f, animationSpec = tween(3000))
                             }
                         }
                         onAction(MainAction.ToggleService)
@@ -180,9 +166,7 @@ fun MainBottomBar(
                             if (isRunning) R.string.acc_stop else R.string.acc_start
                         ),
                         tint = Color.White,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .graphicsLayer { rotationZ = rotationAnim.value }
+                        modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = rotationAnim.value }
                     )
                 }
             }
