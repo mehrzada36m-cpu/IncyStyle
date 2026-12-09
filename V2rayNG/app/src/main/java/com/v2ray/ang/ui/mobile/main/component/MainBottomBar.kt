@@ -46,8 +46,8 @@ import com.v2ray.ang.ui.mobile.compose.colorStatusOn
 import com.v2ray.ang.ui.mobile.compose.colorTrackDark
 import com.v2ray.ang.ui.mobile.main.MainAction
 
-private val PILL_HEIGHT = 52.dp
-private val PILL_WIDTH = 156.dp
+private val PILL_HEIGHT = 46.dp
+private val PILL_WIDTH = 150.dp
 private val BAR_MAX_WIDTH = 480.dp
 private const val TEXT_MAX_SP = 14f
 private const val TEXT_MIN_SP = 10f
