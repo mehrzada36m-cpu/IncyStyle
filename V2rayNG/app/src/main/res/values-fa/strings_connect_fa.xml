@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connect_button_start">شروع</string>
+    <string name="connect_button_stop">توقف</string>
+    <string name="home_last_connection">آخرین اتصال:</string>
+    <string name="home_location">لوکیشن</string>
+    <string name="home_duration">مدت</string>
+    <string name="home_fastest_server">سریع‌ترین سرور</string>
+    <string name="home_select_location">انتخاب لوکیشن</string>
+    <string name="home_change_location">تغییر لوکیشن</string>
+    <string name="home_upload">آپلود</string>
+    <string name="home_download">دانلود</string>
+</resources>
