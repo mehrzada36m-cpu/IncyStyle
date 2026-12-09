@@ -47,8 +47,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -394,27 +396,37 @@ private fun signalLevel(delayMillis: Long): Int? = when {
 @Composable
 private fun SignalBars(delayMillis: Long, modifier: Modifier = Modifier) {
     val level = signalLevel(delayMillis)
-    val active = when {
-        delayMillis < 0L -> colorPingRed
+    val failed = delayMillis < 0L
+    val activeColor = when {
+        failed -> colorPingRed
         level == null -> Color.Transparent
         level >= 3 -> colorPing
         level == 2 -> colorPingOrange
         else -> colorPingRed
     }
-    val inactive = LocalContentColor.current.copy(alpha = 0.25f)
-    Row(
-        modifier = modifier.height(18.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.Bottom
-    ) {
-        for (i in 1..4) {
-            Box(
-                Modifier
-                    .width(4.dp)
-                    .height((5 + i * 3).dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(if (level != null && i <= level) active else inactive)
-            )
+    val inactiveColor = LocalContentColor.current.copy(alpha = 0.25f)
+    // Bars always grow left to right, also in an RTL layout.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = modifier.height(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            for (i in 1..4) {
+                val color = when {
+                    // A failed test shows the whole icon in red, not one lone bar.
+                    failed -> activeColor.copy(alpha = 0.6f)
+                    level != null && i <= level -> activeColor
+                    else -> inactiveColor
+                }
+                Box(
+                    Modifier
+                        .width(4.dp)
+                        .height((5 + i * 3).dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(color)
+                )
+            }
         }
     }
 }
