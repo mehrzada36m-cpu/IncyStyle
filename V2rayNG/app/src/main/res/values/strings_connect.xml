@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connect_button_start">Start</string>
+    <string name="connect_button_stop">Stop</string>
+    <string name="connection_ip_label" translatable="false">IP: %1$s</string>
+    <string name="home_last_connection">Last Connection:</string>
+    <string name="home_location">Location</string>
+    <string name="home_duration">Duration</string>
+    <string name="home_fastest_server">Fastest Server</string>
+    <string name="home_select_location">Select Location</string>
+    <string name="home_change_location">Change Location</string>
+    <string name="home_upload">upload</string>
+    <string name="home_download">download</string>
+</resources>
