@@ -64,7 +64,11 @@ internal val drawerItems = primaryDrawerItems + listOf(
 )
 
 @Composable
-fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) -> Unit) {
+fun MainDrawerContent(
+    drawerState: DrawerState,
+    onNavigate: (MainDestination) -> Unit,
+    onAddConfig: () -> Unit = {}
+) {
     val drawerScrollState = rememberScrollState()
 
     ModalDrawerSheet(
@@ -107,6 +111,15 @@ fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) ->
                     )
                 }
             }
+            // Adding a config lives here now that the home screen has no "+" button.
+            NavigationDrawerItem(
+                label = { Text(stringResource(R.string.acc_add)) },
+                selected = false,
+                onClick = onAddConfig,
+                icon = { Icon(painterResource(R.drawable.ic_add_24dp), contentDescription = null) },
+                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+            )
+            AppDivider()
             drawerItems.forEachIndexed { index, item ->
                 if (index == primaryDrawerItems.size) AppDivider()
                 NavigationDrawerItem(
