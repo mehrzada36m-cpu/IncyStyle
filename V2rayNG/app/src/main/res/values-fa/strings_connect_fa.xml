@@ -10,4 +10,6 @@
     <string name="home_change_location">تغییر لوکیشن</string>
     <string name="home_upload">آپلود</string>
     <string name="home_download">دانلود</string>
+    <string name="list_add">افزودن</string>
+    <string name="list_paste">جایگذاری</string>
 </resources>
