@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.mobile.main.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,24 +25,37 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
+import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.LocateTarget
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.ServersCache
@@ -69,9 +85,12 @@ import com.v2ray.ang.ui.mobile.compose.colorConfigType
 import com.v2ray.ang.ui.mobile.compose.colorPing
 import com.v2ray.ang.ui.mobile.compose.colorPingOrange
 import com.v2ray.ang.ui.mobile.compose.colorPingRed
+import com.v2ray.ang.ui.mobile.compose.reorderableDragHandle
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.vm.MainViewModel
+import kotlinx.coroutines.flow.combine
+import sh.calvin.reorderable.ReorderableCollectionItemScope
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -278,8 +297,11 @@ private fun ServerListPage(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .padding(horizontal = 12.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .verticalScrollbar(listState),
-            contentPadding = contentPadding
+            contentPadding = PaddingValues(vertical = 8.dp)
         ) {
             itemsIndexed(items = rows, key = { _, item -> item.guid }) { _, row ->
                 if (canReorder && reorderableState != null) {
@@ -301,7 +323,6 @@ private fun ServerListPage(
                                     actions = actions
                                 )
                             }
-                            Spacer(Modifier.height(6.dp))
                         }
                     }
                 } else {
@@ -310,7 +331,6 @@ private fun ServerListPage(
                         isSelected = row.guid == selectedGuid,
                         actions = actions
                     )
-                    Spacer(Modifier.height(6.dp))
                 }
             }
         }
@@ -383,51 +403,79 @@ private fun ServerItemColumn(
     }
 }
 
-/** Signal strength (0..4 bars) derived from the test result; null when the server was never tested. */
-private fun signalLevel(delayMillis: Long): Int? = when {
-    delayMillis == 0L -> null
-    delayMillis < 0L -> 1
-    delayMillis < 300L -> 4
-    delayMillis < 600L -> 3
-    delayMillis < 1000L -> 2
-    else -> 1
+private val TAG_BLUE = Color(0xFF5B8DB8)
+private val TAG_PURPLE = Color(0xFF9B82C9)
+private val TAG_RED = Color(0xFFD06A6A)
+private val TAG_AMBER = Color(0xFFC9A227)
+private val TAG_GREEN = Color(0xFF4CAF7A)
+private val TAG_CYAN = Color(0xFF3FA4D6)
+
+private fun protocolTagColor(token: String, index: Int, neutral: Color): Color {
+    val t = token.uppercase()
+    return when {
+        t == "VLESS" -> TAG_BLUE
+        t == "VMESS" -> TAG_PURPLE
+        t == "SHADOWSOCKS" -> TAG_RED
+        t == "TROJAN" -> TAG_AMBER
+        t.startsWith("TLS") -> TAG_GREEN
+        t == "REALITY" -> TAG_CYAN
+        index == 0 -> TAG_BLUE
+        else -> neutral
+    }
 }
 
+/** "VLESS / ws / tls" drawn as colored "VLESS · WS · TLS". */
 @Composable
-private fun SignalBars(delayMillis: Long, modifier: Modifier = Modifier) {
-    val level = signalLevel(delayMillis)
-    val failed = delayMillis < 0L
-    val activeColor = when {
-        failed -> colorPingRed
-        level == null -> Color.Transparent
-        level >= 3 -> colorPing
-        level == 2 -> colorPingOrange
-        else -> colorPingRed
-    }
-    val inactiveColor = LocalContentColor.current.copy(alpha = 0.25f)
-    // Bars always grow left to right, also in an RTL layout.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
-            modifier = modifier.height(18.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            for (i in 1..4) {
-                val color = when {
-                    // A failed test shows the whole icon in red, not one lone bar.
-                    failed -> activeColor.copy(alpha = 0.6f)
-                    level != null && i <= level -> activeColor
-                    else -> inactiveColor
-                }
-                Box(
-                    Modifier
-                        .width(4.dp)
-                        .height((5 + i * 3).dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(color)
-                )
+private fun ProtocolTags(description: String, modifier: Modifier = Modifier) {
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+    val text = buildAnnotatedString {
+        description.split(" / ").forEachIndexed { index, token ->
+            if (index > 0) {
+                withStyle(SpanStyle(color = neutral)) { append(" · ") }
+            }
+            withStyle(SpanStyle(color = protocolTagColor(token, index, neutral))) {
+                append(token.uppercase())
             }
         }
+    }
+    Text(
+        text = text,
+        modifier = modifier,
+        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+/** Test delay as "765ms" with a quality dot, or a red "n/a" when untested or failed. */
+@Composable
+private fun PingLabel(delayMillis: Long) {
+    if (delayMillis > 0L) {
+        val dot = when {
+            delayMillis < 300L -> colorPing
+            delayMillis < 800L -> colorPingOrange
+            else -> colorPingRed
+        }
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(dot)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.server_ping_ms, delayMillis),
+            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    } else {
+        Text(
+            text = stringResource(R.string.server_ping_na),
+            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+            color = colorPingRed,
+            maxLines = 1
+        )
     }
 }
 
@@ -438,124 +486,63 @@ private fun ServerListItem(
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions
 ) {
-    // A failed test (negative delay) is shown by the red signal bar only: the negative number
-    // mixes badly with right-to-left text.
-    val testResult = if (row.testDelayMillis <= 0L) {
-        ""
-    } else {
-        stringResource(R.string.server_test_delay_value, row.testDelayMillis)
-    }
     val selectedStateDescription = if (isSelected) {
         stringResource(R.string.acc_selected_server)
     } else {
         null
     }
     val shape = RoundedCornerShape(20.dp)
-    val contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
-    val secondaryColor = if (isSelected) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
-    CompositionLocalProvider(LocalContentColor provides contentColor) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .clip(shape)
-                .background(
-                    if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                )
-                .semantics {
-                    if (selectedStateDescription != null) {
-                        stateDescription = selectedStateDescription
-                    }
-                }
-                .clickable { actions.select(row.guid) }
-        ) {
-            Column(
-                Modifier
-                    .weight(1f)
-                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(row.remarks, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Paragraph), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (doubleColumnDisplay) {
-                        IconButton(onClick = { actions.more(row.guid, row.profile) }, Modifier.size(36.dp)) {
-                            Icon(
-                                painterResource(R.drawable.ic_more_vert_24dp),
-                                stringResource(R.string.acc_more),
-                                Modifier.size(24.dp)
-                            )
-                        }
-                    } else {
-                        IconButton(onClick = { actions.share(row.guid, row.profile) }, Modifier.size(36.dp)) {
-                            Icon(
-                                painterResource(R.drawable.ic_share_24dp),
-                                stringResource(R.string.title_configuration_share),
-                                Modifier.size(24.dp)
-                            )
-                        }
-                        IconButton(onClick = { actions.edit(row.guid, row.profile) }, Modifier.size(36.dp)) {
-                            Icon(
-                                painterResource(R.drawable.ic_edit_24dp),
-                                stringResource(R.string.acc_edit),
-                                Modifier.size(24.dp)
-                            )
-                        }
-                        IconButton(onClick = { actions.remove(row.guid, row.remarks) }, Modifier.size(36.dp)) {
-                            Icon(
-                                painterResource(R.drawable.ic_delete_24dp),
-                                stringResource(R.string.acc_delete),
-                                Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (row.subscriptionBadge.isNotBlank()) {
-                        Box(
-                            Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.2f)), Alignment.Center
-                        ) {
-                            Text(row.subscriptionBadge.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = contentColor)
-                        }
-                    }
-                    Text(
-                        row.statistics,
-                        Modifier.weight(1f),
-                        // host:port is always left-to-right, even in an RTL locale.
-                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
-                        color = secondaryColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        row.typeDescription,
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                        color = if (isSelected) Color.White else colorConfigType,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    if (testResult.isNotEmpty()) {
-                        Text(
-                            testResult,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isSelected) Color.White else colorPing,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    SignalBars(row.testDelayMillis)
+    val accent = MaterialTheme.colorScheme.primary
+    val flagCode = countryCodeFromText(row.remarks)
+    val name = stripFlags(row.remarks).ifBlank { row.remarks }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .clip(shape)
+            .background(if (isSelected) accent.copy(alpha = 0.18f) else Color.Transparent)
+            .then(if (isSelected) Modifier.border(1.5.dp, accent, shape) else Modifier)
+            .semantics {
+                if (selectedStateDescription != null) {
+                    stateDescription = selectedStateDescription
                 }
             }
-            Spacer(Modifier.width(4.dp))
+            .clickable { actions.select(row.guid) }
+            .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(flagCode?.let { flagEmoji(it) } ?: "🌐", fontSize = 24.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Paragraph),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            ProtocolTags(row.typeDescription)
+        }
+        Spacer(Modifier.width(8.dp))
+        PingLabel(row.testDelayMillis)
+        // Share, edit and delete live in the "more" dialog.
+        IconButton(onClick = { actions.more(row.guid, row.profile) }, Modifier.size(40.dp)) {
+            Icon(
+                painterResource(R.drawable.ic_more_vert_24dp),
+                stringResource(R.string.acc_more),
+                Modifier
+                    .size(22.dp)
+                    .rotate(90f)
+            )
         }
     }
 }
@@ -573,5 +560,437 @@ internal suspend fun PagerState.navigateToPageOptimized(
         animateScrollToPage(target)
     } else {
         scrollToPage(target)
+    }
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Server list page: search, add/paste/QR buttons, then one rounded card per group.
+// ---------------------------------------------------------------------------------------------
+
+private sealed interface ListEntry {
+    val key: String
+}
+
+private data class HeaderEntry(
+    val group: GroupMapItem,
+    val count: Int,
+    val expanded: Boolean,
+    val hasRows: Boolean
+) : ListEntry {
+    override val key: String get() = "header:${group.id}"
+}
+
+private data class RowEntry(
+    val groupId: String,
+    val row: ServerRowUiModel,
+    val canReorder: Boolean
+) : ListEntry {
+    override val key: String get() = row.guid
+}
+
+private data class FooterEntry(val groupId: String) : ListEntry {
+    override val key: String get() = "footer:$groupId"
+}
+
+private data class GapEntry(val groupId: String) : ListEntry {
+    override val key: String get() = "gap:$groupId"
+}
+
+private val CARD_CORNER = 28.dp
+private const val LEADING_ITEMS = 2 // search field and button row come before the group entries
+
+@Composable
+internal fun ServerGroupsPage(
+    groups: List<GroupMapItem>,
+    mainViewModel: MainViewModel,
+    selectedGuid: String?,
+    locateTarget: LocateTarget?,
+    searchQuery: String,
+    onAction: (MainAction) -> Unit,
+    onMenuAction: (MainMoreMenuAction) -> Unit,
+    onOpenImportMenu: () -> Unit,
+    onSelectServer: (String, String) -> Unit,
+    onEditServer: (String, ProfileItem) -> Unit,
+    onShareServer: (String, ProfileItem) -> Unit,
+    onMoreServer: (String, ProfileItem) -> Unit,
+    onRemoveServer: (String, String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val cardColor = colors.surfaceContainerLow
+
+    val stateFlows = remember(groups) { groups.map { mainViewModel.serverGroupState(it.id) } }
+    val groupStates by remember(stateFlows) { combine(stateFlows) { it.toList() } }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    var collapsed by remember { mutableStateOf(emptySet<String>()) }
+    var query by remember { mutableStateOf(searchQuery) }
+    LaunchedEffect(searchQuery) { if (query != searchQuery) query = searchQuery }
+
+    val entries = remember(groups, groupStates, collapsed, searchQuery) {
+        buildList<ListEntry> {
+            // The states arrive a moment after the group list changes; wait until they match.
+            if (groupStates.size != groups.size) return@buildList
+            groups.forEachIndexed { index, group ->
+                val state = groupStates[index]
+                if (searchQuery.isNotEmpty() && state.rows.isEmpty()) return@forEachIndexed
+                val expanded = group.id !in collapsed
+                val canReorder = state.canReorder(group.id, searchQuery)
+                add(HeaderEntry(group, state.rows.size, expanded, state.rows.isNotEmpty()))
+                if (expanded) {
+                    state.rows.forEach { add(RowEntry(group.id, it, canReorder)) }
+                    if (state.rows.isNotEmpty()) add(FooterEntry(group.id))
+                }
+                add(GapEntry(group.id))
+            }
+        }
+    }
+    val rowByGuid = remember(entries) { entries.filterIsInstance<RowEntry>().associateBy { it.row.guid } }
+
+    val listState = rememberLazyListState()
+    val reorderableState = rememberReorderableLazyListState(listState) { from, to ->
+        val a = (from.key as? String)?.let { rowByGuid[it] }
+        val b = (to.key as? String)?.let { rowByGuid[it] }
+        // Only rows of the same group can swap places.
+        if (a != null && b != null && a.groupId == b.groupId && a.canReorder) {
+            onAction(MainAction.MoveServer(a.groupId, a.row.guid, b.row.guid))
+        }
+    }
+
+    if (locateTarget != null) {
+        LaunchedEffect(locateTarget, entries) {
+            if (locateTarget.groupId in collapsed) {
+                collapsed = collapsed - locateTarget.groupId
+                return@LaunchedEffect
+            }
+            val index = entries.indexOfFirst { it.key == locateTarget.serverGuid }
+            if (index < 0) return@LaunchedEffect
+            listState.scrollToItem(index + LEADING_ITEMS, -listState.layoutInfo.viewportSize.height / 3)
+            mainViewModel.onAction(MainAction.LocateHandled(locateTarget))
+        }
+    }
+
+    val actions = remember(onSelectServer, onEditServer, onShareServer, onMoreServer, onRemoveServer) {
+        ServerRowActions(
+            select = { guid -> onSelectServer(rowByGuid[guid]?.groupId.orEmpty(), guid) },
+            edit = onEditServer,
+            share = onShareServer,
+            more = onMoreServer,
+            remove = onRemoveServer,
+        )
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScrollbar(listState),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
+    ) {
+        item(key = "search") {
+            TextField(
+                value = query,
+                onValueChange = {
+                    query = it
+                    onAction(MainAction.Search(it))
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.menu_item_search)) },
+                leadingIcon = {
+                    Icon(painterResource(R.drawable.ic_search_24dp), contentDescription = null)
+                },
+                shape = RoundedCornerShape(26.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    focusedContainerColor = colors.surfaceContainerHigh,
+                    unfocusedContainerColor = colors.surfaceContainerHigh
+                )
+            )
+        }
+        item(key = "actions") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PageActionButton(
+                    modifier = Modifier.weight(1.7f),
+                    container = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                    iconRes = R.drawable.ic_add_24dp,
+                    label = stringResource(R.string.list_add),
+                    description = stringResource(R.string.acc_add),
+                    onClick = onOpenImportMenu
+                )
+                PageActionButton(
+                    modifier = Modifier.weight(1.4f),
+                    container = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurface,
+                    iconRes = R.drawable.ic_copy,
+                    label = stringResource(R.string.list_paste),
+                    description = stringResource(R.string.menu_item_import_config_clipboard),
+                    onClick = { onAction(MainAction.ImportClipboard) }
+                )
+                PageActionButton(
+                    modifier = Modifier.weight(0.7f),
+                    container = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurface,
+                    iconRes = R.drawable.ic_scan_24dp,
+                    label = null,
+                    description = stringResource(R.string.menu_item_import_config_qrcode),
+                    onClick = { onAction(MainAction.ImportQRcode) }
+                )
+            }
+        }
+        items(entries, key = { it.key }) { entry ->
+            when (entry) {
+                is HeaderEntry -> GroupHeader(
+                    entry = entry,
+                    cardColor = cardColor,
+                    onToggle = {
+                        collapsed = if (entry.group.id in collapsed) collapsed - entry.group.id
+                        else collapsed + entry.group.id
+                    },
+                    onGroupAction = { action ->
+                        onAction(MainAction.SelectGroup(entry.group.id))
+                        onAction(action)
+                    },
+                    onGroupMenuAction = { action ->
+                        onAction(MainAction.SelectGroup(entry.group.id))
+                        onMenuAction(action)
+                    }
+                )
+
+                is RowEntry -> {
+                    val content: @Composable RowScope.() -> Unit = {
+                        ServerListItem(
+                            row = entry.row,
+                            isSelected = entry.row.guid == selectedGuid,
+                            doubleColumnDisplay = false,
+                            actions = actions
+                        )
+                    }
+                    if (entry.canReorder) {
+                        ReorderableItem(reorderableState, key = entry.row.guid) { isDragging ->
+                            CardReorderableRow(this, isDragging, cardColor, content)
+                        }
+                    } else {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .background(cardColor),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = content
+                        )
+                    }
+                }
+
+                is FooterEntry -> Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(bottomStart = CARD_CORNER, bottomEnd = CARD_CORNER))
+                        .background(cardColor)
+                )
+
+                is GapEntry -> Spacer(Modifier.height(14.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageActionButton(
+    modifier: Modifier,
+    container: Color,
+    contentColor: Color,
+    iconRes: Int,
+    label: String?,
+    description: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .height(54.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(container)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painterResource(iconRes),
+            contentDescription = if (label == null) description else null,
+            tint = contentColor,
+            modifier = Modifier.size(22.dp)
+        )
+        if (label != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(label, color = contentColor, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun CardReorderableRow(
+    scope: ReorderableCollectionItemScope,
+    isDragging: Boolean,
+    cardColor: Color,
+    content: @Composable RowScope.() -> Unit
+) {
+    val elevation by animateDpAsState(if (isDragging) 4.dp else 0.dp, label = "dragElevation")
+    Surface(
+        color = cardColor,
+        shadowElevation = elevation,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(with(scope) { reorderableDragHandle() }),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun CircleIconButton(iconRes: Int, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painterResource(iconRes),
+            contentDescription = description,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
+
+@Composable
+private fun GroupHeader(
+    entry: HeaderEntry,
+    cardColor: Color,
+    onToggle: () -> Unit,
+    onGroupAction: (MainAction) -> Unit,
+    onGroupMenuAction: (MainMoreMenuAction) -> Unit
+) {
+    val shape = if (entry.expanded && entry.hasRows) {
+        RoundedCornerShape(topStart = CARD_CORNER, topEnd = CARD_CORNER)
+    } else {
+        RoundedCornerShape(CARD_CORNER)
+    }
+    var showDeleteMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .clip(shape)
+            .background(cardColor)
+            .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onToggle)
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = entry.group.remarks,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Icon(
+                painterResource(R.drawable.ic_expand_more_24dp),
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .size(22.dp)
+                    .rotate(if (entry.expanded) 0f else -90f)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Text(
+                entry.count.toString(),
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                CircleIconButton(
+                    R.drawable.ic_delete_24dp,
+                    stringResource(R.string.title_del_all_config)
+                ) { showDeleteMenu = true }
+                DropdownMenu(expanded = showDeleteMenu, onDismissRequest = { showDeleteMenu = false }) {
+                    listOf(
+                        MainMoreMenuAction.DeleteAll,
+                        MainMoreMenuAction.DeleteDuplicate,
+                        MainMoreMenuAction.DeleteInvalid
+                    ).forEach { action ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(action.labelRes)) },
+                            onClick = {
+                                showDeleteMenu = false
+                                onGroupMenuAction(action)
+                            }
+                        )
+                    }
+                }
+            }
+            CircleIconButton(
+                R.drawable.ic_select_all_24dp,
+                stringResource(R.string.title_sort_by_test_results)
+            ) { onGroupAction(MainAction.SortByTestResults) }
+            CircleIconButton(
+                R.drawable.ic_stopwatch_24dp,
+                stringResource(R.string.title_real_ping_all_server)
+            ) { onGroupAction(MainAction.TestRealAllServers) }
+            Box {
+                CircleIconButton(
+                    R.drawable.ic_settings_24dp,
+                    stringResource(R.string.acc_more)
+                ) { showMoreMenu = true }
+                DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                    MoreMenuContent { action ->
+                        showMoreMenu = false
+                        onGroupMenuAction(action)
+                    }
+                }
+            }
+        }
     }
 }
