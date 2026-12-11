@@ -11,4 +11,8 @@
     <string name="home_change_location">Change Location</string>
     <string name="home_upload">upload</string>
     <string name="home_download">download</string>
+    <string name="server_ping_na" translatable="false">n/a</string>
+    <string name="server_ping_ms" translatable="false">%1$dms</string>
+    <string name="list_add">Add</string>
+    <string name="list_paste">Paste</string>
 </resources>
