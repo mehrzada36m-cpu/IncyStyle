@@ -95,11 +95,35 @@ private fun isCountryCode(code: String?): Boolean =
     code != null && code.length == 2 && code.all { it in 'A'..'Z' || it in 'a'..'z' }
 
 /** Regional-indicator flag emoji for an ISO 3166 country code. */
-private fun flagEmoji(code: String): String {
+internal fun flagEmoji(code: String): String {
     val sb = StringBuilder()
     code.uppercase(Locale.ROOT).forEach { sb.appendCodePoint(0x1F1E6 + (it - 'A')) }
     return sb.toString()
 }
+
+/** First flag emoji (two regional-indicator symbols) found in [text], as a country code. */
+internal fun countryCodeFromText(text: String?): String? {
+    if (text.isNullOrEmpty()) return null
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        val next = i + Character.charCount(cp)
+        if (cp in 0x1F1E6..0x1F1FF && next < text.length) {
+            val cp2 = text.codePointAt(next)
+            if (cp2 in 0x1F1E6..0x1F1FF) {
+                return "${'A' + (cp - 0x1F1E6)}${'A' + (cp2 - 0x1F1E6)}"
+            }
+        }
+        i = next
+    }
+    return null
+}
+
+private val FLAG_PAIR = Regex("[\\x{1F1E6}-\\x{1F1FF}]{2}")
+
+/** [text] without flag emojis, so the flag can be drawn on its own. */
+internal fun stripFlags(text: String): String =
+    text.replace(FLAG_PAIR, "").replace(Regex("\\s{2,}"), " ").trim()
 
 private fun countryDisplayName(code: String): String = try {
     Locale.Builder().setRegion(code).build().displayCountry.ifBlank { code.uppercase(Locale.ROOT) }
@@ -160,7 +184,10 @@ fun MainHomeContent(
         lastConnection = withContext(Dispatchers.IO) { loadLastConnection() }
     }
 
-    LaunchedEffect(status) {
+    // Keyed on isRunning too, so a result that arrived just before the running flag flipped
+    // is still picked up once the screen knows the service is running.
+    LaunchedEffect(status, isRunning) {
+        if (!isRunning) return@LaunchedEffect
         (status as? MainStatus.ConnectionTest)?.result
             ?.takeIf { it.delayMillis >= 0 }
             ?.let { connection = it }
@@ -171,7 +198,6 @@ fun MainHomeContent(
         uploadBytes = 0L
         downloadBytes = 0L
         if (!isRunning) return@LaunchedEffect
-        connection = null
         val uid = Process.myUid()
         val startTime = SystemClock.elapsedRealtime()
         val (tx0, rx0) = withContext(Dispatchers.IO) {
@@ -193,8 +219,12 @@ fun MainHomeContent(
             // "Last Connection" block. Values are captured before the first suspension.
             val seconds = elapsedSeconds
             val code = connection?.country?.takeIf { isCountryCode(it) }
-            val name = code?.let { countryDisplayName(it) } ?: connection?.country ?: selectedRemarks.orEmpty()
+                ?: countryCodeFromText(selectedRemarks)
+            val name = code?.let { countryDisplayName(it) }
+                ?: connection?.country
+                ?: stripFlags(selectedRemarks.orEmpty())
             val last = LastConnection(code, name, connection?.ipAddress, seconds)
+            connection = null
             if (seconds > 0) {
                 withContext(NonCancellable + Dispatchers.IO) { saveLastConnection(last) }
                 lastConnection = last
@@ -202,11 +232,14 @@ fun MainHomeContent(
         }
     }
 
+    // Flag and country name only: from the connection test when available, otherwise from the
+    // flag emoji in the selected server's name.
     val countryCode = connection?.country?.takeIf { isCountryCode(it) }
+        ?: countryCodeFromText(selectedRemarks)
     val locationLabel = when {
         countryCode != null -> "${flagEmoji(countryCode)}  ${countryDisplayName(countryCode)}"
         !connection?.country.isNullOrBlank() -> connection?.country.orEmpty()
-        else -> selectedRemarks.orEmpty()
+        else -> ""
     }
 
     Box(modifier.fillMaxSize()) {
@@ -215,20 +248,24 @@ fun MainHomeContent(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
-                .padding(bottom = if (isRunning) 96.dp else 150.dp),
+                .padding(bottom = if (isRunning) 150.dp else 150.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(20.dp))
-            if (isRunning && locationLabel.isNotBlank()) {
-                Text(
-                    text = locationLabel,
-                    color = Color.White.copy(alpha = 0.9f),
-                    fontSize = 17.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
+            // Fixed-height slots keep the toggle in the same place before the location and IP
+            // are known.
+            Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
+                if (isRunning && locationLabel.isNotBlank()) {
+                    Text(
+                        text = locationLabel,
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = stringResource(
                     if (isRunning) R.string.connection_connected_tv else R.string.connection_not_connected
@@ -239,16 +276,22 @@ fun MainHomeContent(
                 textAlign = TextAlign.Center
             )
             val ip = connection?.ipAddress
-            if (isRunning && !ip.isNullOrBlank()) {
-                Text(
-                    text = stringResource(R.string.connection_ip_label, ip),
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 14.sp,
-                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
-                    modifier = Modifier.padding(top = 6.dp)
-                )
+            Box(
+                Modifier
+                    .padding(top = 6.dp)
+                    .height(20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isRunning && !ip.isNullOrBlank()) {
+                    Text(
+                        text = stringResource(R.string.connection_ip_label, ip),
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr)
+                    )
+                }
             }
-            Spacer(Modifier.height(44.dp))
+            Spacer(Modifier.height(36.dp))
             ConnectionToggle(isRunning = isRunning, onToggle = onToggle)
             Spacer(Modifier.height(44.dp))
 
@@ -283,22 +326,33 @@ fun MainHomeContent(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (isRunning) {
+        if (isRunning) {
+            // Compact capsule, raised well above the bottom edge.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = 78.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 CapsuleButton(
                     leading = "🌐",
                     text = stringResource(R.string.home_change_location),
                     container = Color.Black.copy(alpha = 0.28f),
-                    onClick = onOpenServerList
+                    onClick = onOpenServerList,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(0.5f)
                 )
-            } else {
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 CapsuleButton(
                     leading = "⚡",
                     text = stringResource(R.string.home_fastest_server),
@@ -323,31 +377,32 @@ private fun CapsuleButton(
     text: String,
     container: Color,
     onClick: () -> Unit,
-    showChevron: Boolean = true
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    showChevron: Boolean = true,
+    compact: Boolean = false
 ) {
     val chevron = if (LocalLayoutDirection.current == LayoutDirection.Rtl) "‹" else "›"
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp)
+        modifier = modifier
+            .height(if (compact) 40.dp else 52.dp)
             .clip(CircleShape)
             .background(container)
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = if (compact) 14.dp else 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(leading, fontSize = 18.sp)
-        Spacer(Modifier.width(12.dp))
+        Text(leading, fontSize = if (compact) 14.sp else 18.sp)
+        Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
         Text(
             text = text,
             color = Color.White,
-            fontSize = 15.sp,
+            fontSize = if (compact) 12.sp else 15.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         if (showChevron) {
-            Text(chevron, color = Color.White, fontSize = 26.sp)
+            Text(chevron, color = Color.White, fontSize = if (compact) 20.sp else 26.sp)
         }
     }
 }
@@ -539,7 +594,7 @@ private fun TrafficStat(arrow: String, label: String, bytes: Long) {
             Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.3f)),
+                .background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
             Text(arrow, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
