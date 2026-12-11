@@ -22,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
@@ -98,30 +99,27 @@ fun MainScreen(
         }
     }
 
-    val pagerState = rememberPagerState(
-        initialPage = 0,
-        pageCount = { groups.size.coerceAtLeast(1) }
-    )
-
-    LaunchedEffect(groups, uiState.selectedGroupId) {
-        if (groups.isEmpty()) return@LaunchedEffect
-        val selectedIndex = groups.indexOfFirst { it.id == uiState.selectedGroupId }
-            .takeIf { it >= 0 } ?: 0
-        if (!pagerState.isScrollInProgress && pagerState.settledPage != selectedIndex) {
-            pagerState.scrollToPage(selectedIndex)
+    val closeServerList: () -> Unit = {
+        if (searchQuery.isNotEmpty()) onAction(MainAction.Search(""))
+        showServerList = false
+    }
+    val onMoreMenuAction: (MainMoreMenuAction) -> Unit = { action ->
+        when (action) {
+            MainMoreMenuAction.RestartService -> onAction(MainAction.RestartService)
+            MainMoreMenuAction.DeleteAll -> showDelAllConfirm = true
+            MainMoreMenuAction.DeleteDuplicate -> showDelDuplicateConfirm = true
+            MainMoreMenuAction.DeleteInvalid -> showDelInvalidConfirm = true
+            MainMoreMenuAction.ExportAll -> onAction(MainAction.ExportAll)
+            MainMoreMenuAction.LocateSelected -> onAction(MainAction.LocateSelectedServer)
+            MainMoreMenuAction.SortByTestResults -> onAction(MainAction.SortByTestResults)
+            MainMoreMenuAction.TestAll -> onAction(MainAction.TestAllServers)
+            MainMoreMenuAction.TestAllRealPing -> onAction(MainAction.TestRealAllServers)
+            MainMoreMenuAction.UpdateSubscriptions -> onAction(MainAction.UpdateSubscriptions)
+            MainMoreMenuAction.UpdateSubscriptionsMore -> showSubscriptionUpdateDialog = true
         }
     }
 
-    val latestGroups by rememberUpdatedState(groups)
-
-    BackHandler(enabled = showServerList) {
-        if (showSearch) {
-            onAction(MainAction.Search(""))
-            showSearch = false
-        } else {
-            showServerList = false
-        }
-    }
+    BackHandler(enabled = showServerList, onBack = closeServerList)
 
     // "Fastest Server": pick the lowest tested delay of the current group; if nothing has been
     // tested yet, start a real-ping test of all servers instead.
@@ -133,17 +131,6 @@ fun MainScreen(
         } else {
             onAction(MainAction.TestRealAllServers)
         }
-    }
-
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }
-            .distinctUntilChanged()
-            .collect { page ->
-                val currentGroups = latestGroups
-                if (page in currentGroups.indices) {
-                    onAction(MainAction.SelectGroup(currentGroups[page].id))
-                }
-            }
     }
 
     MainDialogs(
@@ -222,8 +209,8 @@ fun MainScreen(
     val dotColor by animateColorAsState(
         when {
             showServerList -> if (isDarkTheme) Color.White.copy(alpha = 0.05f) else Color.Transparent
-            homeDark -> Color.White.copy(alpha = 0.07f)
-            else -> Color.Black.copy(alpha = 0.16f)
+            homeDark -> Color.White.copy(alpha = 0.09f)
+            else -> Color.White.copy(alpha = 0.2f)
         },
         tween(500), label = "dotColor"
     )
@@ -265,35 +252,31 @@ fun MainScreen(
                 contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
                 topBar = {
                     if (showServerList) {
-                        MainTopBar(
-                            isLoading = isLoading,
-                            showSearch = showSearch,
-                            searchQuery = searchQuery,
-                            onSearchQueryChange = { onAction(MainAction.Search(it)) },
-                            onSearchClose = {
-                                onAction(MainAction.Search(""))
-                                showSearch = false
-                            },
-                            onSearchToggle = { show: Boolean -> showSearch = show },
-                            onMenuClick = { showServerList = false },
-                            isListPage = true,
-                            onAction = onAction,
-                            onMoreMenuAction = { action ->
-                                when (action) {
-                                    MainMoreMenuAction.RestartService -> onAction(MainAction.RestartService)
-                                    MainMoreMenuAction.DeleteAll -> showDelAllConfirm = true
-                                    MainMoreMenuAction.DeleteDuplicate -> showDelDuplicateConfirm = true
-                                    MainMoreMenuAction.DeleteInvalid -> showDelInvalidConfirm = true
-                                    MainMoreMenuAction.ExportAll -> onAction(MainAction.ExportAll)
-                                    MainMoreMenuAction.LocateSelected -> onAction(MainAction.LocateSelectedServer)
-                                    MainMoreMenuAction.SortByTestResults -> onAction(MainAction.SortByTestResults)
-                                    MainMoreMenuAction.TestAll -> onAction(MainAction.TestAllServers)
-                                    MainMoreMenuAction.TestAllRealPing -> onAction(MainAction.TestRealAllServers)
-                                    MainMoreMenuAction.UpdateSubscriptions -> onAction(MainAction.UpdateSubscriptions)
-                                    MainMoreMenuAction.UpdateSubscriptionsMore -> showSubscriptionUpdateDialog = true
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                IconButton(
+                                    onClick = closeServerList,
+                                    modifier = Modifier.align(Alignment.CenterStart)
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_arrow_back_24dp),
+                                        contentDescription = stringResource(R.string.acc_back),
+                                        tint = MaterialTheme.colorScheme.onBackground
+                                    )
                                 }
                             }
-                        )
+                            if (isLoading) {
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            }
+                        }
                     } else {
                         // Home: only the three-line menu button, drawn over the background.
                         Box(
@@ -336,61 +319,27 @@ fun MainScreen(
                         onFastestServer = onFastestServer,
                         modifier = contentModifier
                     )
-                } else if (groups.isNotEmpty()) {
-                    Column(modifier = contentModifier) {
-                        if (groups.size > 1) {
-                            GroupTabBar(
-                                groups = groups,
-                                selectedTabIndex = pagerState.currentPage.coerceIn(0, groups.lastIndex),
-                                mainViewModel = mainViewModel,
-                                onTabClick = { targetIndex ->
-                                    scope.launch {
-                                        pagerState.navigateToPageOptimized(
-                                            targetPage = targetIndex,
-                                            animateAdjacentPage = true
-                                        )
-                                    }
-                                }
-                            )
-                        }
-
-                        HorizontalPager(
-                            state = pagerState,
-                            modifier = Modifier.fillMaxSize(),
-                            userScrollEnabled = true,
-                            beyondViewportPageCount = 1,
-                            key = { page -> groups.getOrNull(page)?.id ?: "group-page-$page" }
-                        ) { page ->
-                            val group = groups.getOrNull(page) ?: return@HorizontalPager
-
-                            GroupPagerPage(
-                                groupId = group.id,
-                                mainViewModel = mainViewModel,
-                                selectedGuid = selectedGuid,
-                                locateTarget = uiState.locateTarget,
-                                doubleColumnDisplay = doubleColumnDisplay,
-                                searchQuery = searchQuery,
-                                onSelectServer = { guid ->
-                                    onAction(MainAction.SelectServer(guid))
-                                    showServerList = false
-                                },
-                                onEditServer = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) },
-                                onShareServer = { guid, profile ->
-                                    shareTarget = Triple(guid, profile, false)
-                                },
-                                onMoreServer = { guid, profile ->
-                                    shareTarget = Triple(guid, profile, true)
-                                },
-                                onRemoveServer = removeServer,
-                                contentPadding = PaddingValues(
-                                    start = 0.dp,
-                                    top = 0.dp,
-                                    end = 0.dp,
-                                    bottom = 16.dp
-                                )
-                            )
-                        }
-                    }
+                } else {
+                    ServerGroupsPage(
+                        groups = groups,
+                        mainViewModel = mainViewModel,
+                        selectedGuid = selectedGuid,
+                        locateTarget = uiState.locateTarget,
+                        searchQuery = searchQuery,
+                        onAction = onAction,
+                        onMenuAction = onMoreMenuAction,
+                        onOpenImportMenu = { showImportDialog = true },
+                        onSelectServer = { groupId, guid ->
+                            if (groupId != uiState.selectedGroupId) onAction(MainAction.SelectGroup(groupId))
+                            onAction(MainAction.SelectServer(guid))
+                            closeServerList()
+                        },
+                        onEditServer = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) },
+                        onShareServer = { guid, profile -> shareTarget = Triple(guid, profile, false) },
+                        onMoreServer = { guid, profile -> shareTarget = Triple(guid, profile, true) },
+                        onRemoveServer = removeServer,
+                        modifier = contentModifier
+                    )
                 }
             }
         }
